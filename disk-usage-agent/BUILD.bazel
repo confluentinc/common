@@ -8,6 +8,8 @@ java_export(
     # valid agent and matches Maven's non-volatile manifest content.
     manifest_entries = {"Premain-Class": "io.confluent.agent.monitoring.DiskUsage"},
     maven_coordinates = "io.confluent:disk-usage-agent:$(maven_version)",
+    # disk-usage-agent/pom.xml skips checkstyle.
+    tags = ["no-checkstyle"],
     visibility = ["//visibility:public"],
     deps = [
         "@maven//:io_confluent_logredactor",

@@ -53,3 +53,30 @@ maven.install(
     version_conflict_policy = "pinned",
 )
 use_repo(maven, "maven")
+
+# Checkstyle / SpotBugs for `bazel lint`, at the versions the Maven plugins run.
+# One hub per tool, like the plugins' separate classpaths, kept out of @maven.
+maven.install(
+    name = "checkstyle_tools",
+    artifacts = ["com.puppycrawl.tools:checkstyle:9.3"],
+    fail_if_repin_required = True,
+    fetch_sources = False,
+    lock_file = "//:checkstyle_tools_install.json",
+    repin_instructions = "REPIN=1 bazel run @checkstyle_tools//:pin",
+    repositories = REPOSITORIES,
+    use_credentials_from_home_netrc_file = True,
+)
+maven.install(
+    name = "spotbugs_tools",
+    artifacts = [
+        "com.github.spotbugs:spotbugs:4.10.4",
+        "org.slf4j:slf4j-simple:2.0.18",
+    ],
+    fail_if_repin_required = True,
+    fetch_sources = False,
+    lock_file = "//:spotbugs_tools_install.json",
+    repin_instructions = "REPIN=1 bazel run @spotbugs_tools//:pin",
+    repositories = REPOSITORIES,
+    use_credentials_from_home_netrc_file = True,
+)
+use_repo(maven, "checkstyle_tools", "spotbugs_tools")

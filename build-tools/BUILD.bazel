@@ -7,3 +7,9 @@ java_export(
     resources = glob(["src/main/resources/**"]),
     visibility = ["//visibility:public"],
 )
+
+# Read by the checkstyle lint aspect (//tools-bazel/lint).
+exports_files([
+    "src/main/resources/checkstyle/checkstyle.xml",
+    "src/main/resources/checkstyle/common-suppressions.xml",
+])
