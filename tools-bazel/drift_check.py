@@ -7,7 +7,10 @@ lockfile change can fail the check, not an upstream publish. Maven only
 collects the graph (dependency:tree), so nothing is compiled or downloaded
 beyond POMs.
 
-    tools-bazel/drift_check.py [--mvn ./mvnw] [--config tools-bazel/drift.json]
+    tools-bazel/drift_check.py [--mvn ./mvnw] [--config tools-bazel/drift.json] [--update-baseline]
+
+With "baseline" set in drift.json, differences listed in that file are known
+and only new ones fail.
 """
 
 import argparse
@@ -55,6 +58,23 @@ def parse_tree(text):
     return project, deps
 
 
+BASELINE_HEADER = """\
+# Known Maven/Bazel version differences, one artifact per line. drift_check.py
+# fails only on differences not listed here, and on entries that changed.
+# Regenerate with: tools-bazel/drift_check.py --update-baseline
+"""
+
+
+def load_baseline(path):
+    known = {}
+    with open(path) as f:
+        for line in f:
+            if line.strip() and not line.startswith("#"):
+                ga, mv, bazel = line.split()
+                known[ga] = (set(mv.removeprefix("maven=").split(",")), bazel.removeprefix("bazel="))
+    return known
+
+
 def run_maven(mvn, args, out_name):
     cmd = [*mvn.split(), "-B", "-q", TREE_PLUGIN, f"-DoutputFile={out_name}", "-DoutputType=text", *args]
     print("+", " ".join(cmd), flush=True)
@@ -77,6 +97,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="tools-bazel/drift.json")
     ap.add_argument("--mvn", default="mvn")
+    ap.add_argument("--update-baseline", action="store_true", help="record today's differences as known")
     args = ap.parse_args()
 
     with open(args.config) as f:
@@ -129,23 +150,55 @@ def main():
         if not v.startswith(release + "-"):
             problems.append(f"{prop}: Bazel pins {v}, outside this branch's {release} release line")
 
+    # g:a -> ({Maven versions}, Bazel versions or "missing"), and the findings behind it.
+    drift, findings = {}, {}
     for (module, _), deps in sorted(trees):
         for ga, v, scope in deps:
             if ga in reactor or scope in SKIP_SCOPES or ga in allow:
                 continue
             if ga not in versions:
-                problems.append(f"{module}: {ga}:{v} ({scope}) is not in the Bazel lockfiles")
+                bazel, msg = "missing", f"{module}: {ga}:{v} ({scope}) is not in the Bazel lockfiles"
             elif v not in versions[ga]:
-                problems.append(f"{module}: {ga} is {v} in Maven ({scope}), {'/'.join(sorted(versions[ga]))} in Bazel")
+                bazel = ",".join(sorted(versions[ga]))
+                msg = f"{module}: {ga} is {v} in Maven ({scope}), {bazel} in Bazel"
+            else:
+                continue
+            drift.setdefault(ga, (set(), bazel))[0].add(v)
+            findings.setdefault((ga, v), []).append(msg)
+
+    baseline_path = cfg.get("baseline")
+    if args.update_baseline:
+        if not baseline_path:
+            sys.exit("drift.json has no baseline")
+        with open(baseline_path, "w") as f:
+            f.write(BASELINE_HEADER)
+            for ga, (mv, bazel) in sorted(drift.items()):
+                f.write(f"{ga} maven={','.join(sorted(mv))} bazel={bazel}\n")
+        print(f"Wrote {len(drift)} known differences to {baseline_path}.")
+        return 0
+
+    known = load_baseline(baseline_path) if baseline_path else {}
+    for ga, (mv, bazel) in sorted(drift.items()):
+        base_mv, base_bazel = known.get(ga, (set(), None))
+        for v in sorted(mv):
+            if v not in base_mv or bazel != base_bazel:
+                problems += findings[(ga, v)]
+    stale = [ga for ga, (mv, bazel) in known.items() if ga not in drift or drift[ga][0] != mv or drift[ga][1] != bazel]
 
     pinned = ", ".join(f"{k}={v}" for k, v in sorted(pins.items()))
     print(f"Checked {len(trees)} modules against {', '.join(cfg['lockfiles'])} ({pinned}).")
+    if known:
+        print(f"{len(known)} known differences in {baseline_path}.")
     if problems:
         print(f"\n{len(problems)} drift finding(s):")
         for p in sorted(set(problems)):
             print("  " + p)
         print("\nRepin Bazel (REPIN=1 bazel run @maven//:pin) or fix the pom. For an intended")
         print('difference, add the artifact to "allow" in ' + args.config + " with the reason.")
+    if stale:
+        print(f"\n{len(stale)} baseline entr{'y has' if len(stale) == 1 else 'ies have'} changed or gone: {', '.join(sorted(stale))}")
+        print("Rerun with --update-baseline and commit the result.")
+    if problems or stale:
         return 1
     print("No drift.")
     return 0
