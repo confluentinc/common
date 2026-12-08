@@ -87,25 +87,37 @@ def main():
     mvn_args = list(cfg.get("maven_args", []))
     pins = {prop: locked(versions, ga) for prop, ga in cfg.get("pin_properties", {}).items()}
     mvn_args += [f"-D{prop}={v}" for prop, v in pins.items()]
+    release_pins = dict(pins)
 
-    # A parent version can't be overridden with -D, so the root pom's parent
-    # range is rewritten for the run and restored after.
-    original_pom = None
+    # Parent and dependency versions written as ranges can't be overridden
+    # with -D, so the poms are rewritten for the run and restored after.
+    rewrites = {}
     if "pin_parent" in cfg:
-        with open("pom.xml") as f:
-            original_pom = f.read()
-        parent = locked(versions, cfg["pin_parent"])
-        pins["<parent>"] = parent
-        with open("pom.xml", "w") as f:
-            f.write(PARENT_VERSION.sub(lambda m: m.group(1) + parent + m.group(3), original_pom, count=1))
-
+        pins["<parent>"] = release_pins["<parent>"] = parent = locked(versions, cfg["pin_parent"])
+        rewrites.setdefault("pom.xml", []).append((PARENT_VERSION, parent))
+    for pom, gas in cfg.get("pin_dependencies", {}).items():
+        for ga in gas:
+            g, a = ga.split(":")
+            pins[ga] = v = locked(versions, ga)
+            pattern = re.compile(rf"(<groupId>{re.escape(g)}</groupId>\s*<artifactId>{re.escape(a)}</artifactId>\s*<version>)([^<]*)(</version>)")
+            rewrites.setdefault(pom, []).append((pattern, v))
     out_name = f"drift-tree-{os.getpid()}.txt"
+    originals = {}
     try:
+        for pom, subs in rewrites.items():
+            with open(pom) as f:
+                originals[pom] = text = f.read()
+            for pattern, v in subs:
+                text, n = pattern.subn(lambda m, v=v: m.group(1) + v + m.group(3), text, count=1)
+                if not n:
+                    sys.exit(f"drift.json pins a version in {pom} that isn't there: {pattern.pattern}")
+            with open(pom, "w") as f:
+                f.write(text)
         run_maven(args.mvn, mvn_args, out_name)
     finally:
-        if original_pom is not None:
-            with open("pom.xml", "w") as f:
-                f.write(original_pom)
+        for pom, text in originals.items():
+            with open(pom, "w") as f:
+                f.write(text)
     trees = collect_trees(out_name)
     if not trees:
         sys.exit("Maven wrote no dependency trees")
@@ -113,7 +125,7 @@ def main():
     reactor = {project[0] for project, _ in trees}
     release = re.match(r"\d+\.\d+\.\d+", next(v for (ga, v), _ in trees if ga == cfg["root"])).group()
     problems = []
-    for prop, v in sorted(pins.items()):
+    for prop, v in sorted(release_pins.items()):
         if not v.startswith(release + "-"):
             problems.append(f"{prop}: Bazel pins {v}, outside this branch's {release} release line")
 
