@@ -76,8 +76,10 @@ def _spotbugs_impl(target, ctx):
         noop_lint_action(ctx, outputs)
         return [info]
 
-    # Full jars, like Maven's compile classpath (header jars lack method bodies).
-    classpath = target[JavaInfo].transitive_runtime_jars
+    # Maven's compile classpath: full jars where there are any (header jars lack
+    # method bodies), then header jars for neverlink (provided) deps.
+    java_info = target[JavaInfo]
+    classpath = depset(transitive = [java_info.transitive_runtime_jars, java_info.transitive_compile_time_jars], order = "preorder")
     for out in [outputs.human, outputs.machine]:
         _spotbugs_action(ctx, jars, classpath, out.out, out.exit_code)
     return [info]
