@@ -1,0 +1,74 @@
+load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files")
+load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
+load("@rules_pkg//pkg:zip.bzl", "pkg_zip")
+load("//tools-bazel:library_wrappers.bzl", "pom_export")
+load("//tools-bazel:maven_package.bzl", "maven_runtime_jars")
+
+# Maven's -package.tar.gz / -package.zip (src/assembly/package.xml): docs plus
+# this pom's dependencies and their runtime closure.
+maven_runtime_jars(
+    name = "jars",
+    deps = [
+        "//build-tools",
+        "//config",
+        "//metrics",
+        "//utils",
+    ],
+)
+
+pkg_files(
+    name = "jar_files",
+    srcs = [":jars"],
+    attributes = pkg_attributes(mode = "0644"),
+    prefix = "share/java/confluent-common",
+)
+
+pkg_files(
+    name = "doc_files",
+    srcs = ["//:package_docs"],
+    attributes = pkg_attributes(mode = "0644"),
+    prefix = "share/doc/confluent-common",
+)
+
+pkg_files(
+    name = "license_files",
+    srcs = ["//:package_licenses"],
+    attributes = pkg_attributes(mode = "0644"),
+    prefix = "share/doc/confluent-common/licenses",
+)
+
+_SRCS = [
+    ":doc_files",
+    ":jar_files",
+    ":license_files",
+]
+
+pkg_tar(
+    name = "package_tar",
+    srcs = _SRCS,
+    extension = "tar.gz",
+)
+
+pkg_zip(
+    name = "package_zip",
+    srcs = _SRCS,
+)
+
+# Extras publish as -<classifier>.<last extension> and are keyed by classifier, so
+# "package.tar" + a .gz file gives -package.tar.gz next to -package.zip.
+genrule(
+    name = "package_tar_gz",
+    srcs = [":package_tar"],
+    outs = ["package_tar.gz"],
+    cmd = "cp $< $@",
+)
+
+pom_export(
+    name = "package",
+    classifier_artifacts = {
+        ":package_tar_gz": "package.tar",
+        ":package_zip": "package",
+    },
+    maven_coordinates = "io.confluent:common-package:$(maven_version)",
+    visibility = ["//visibility:public"],
+)
