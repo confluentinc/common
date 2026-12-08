@@ -6,6 +6,7 @@
 # pom's version, plus the <PROPERTY> property. In CI the poms already carry VERSION,
 # so this is a no-op there. Fails if POM's artifactId isn't ARTIFACT_ID.
 set -euo pipefail
+export LC_ALL=C  # byte semantics; some gawk builds misparse regexes in other locales
 
 root_pom="$1" pom="$2" artifact_id="$3" version="$4" property="$5"
 
