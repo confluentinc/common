@@ -2,6 +2,8 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
 exports_files([
     "pom.tpl",
+    "rules_jvm_external_pom_only.patch",
+    "set_pom_version.sh",
     "stamp.sh",
 ])
 
@@ -14,4 +16,16 @@ sh_test(
     srcs = ["test_normalize_jar.sh"],
     data = ["normalize_jar.sh"],
     tags = ["no-sandbox"],
+)
+
+sh_test(
+    name = "set_pom_version_test",
+    srcs = ["test_set_pom_version.sh"],
+    data = [
+        "set_pom_version.sh",
+        "//:pom.xml",
+        "//assembly-plugin-boilerplate:pom.xml",
+        "//package:pom.xml",
+        "//parent:pom.xml",
+    ],
 )
