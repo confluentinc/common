@@ -106,6 +106,18 @@ BASELINE_HEADER = """\
 """
 
 
+def allowed(allow, ga, version, hub):
+    """drift.json "allow": a reason string allows any version of the artifact;
+    {"versions": [...], "reason": ...} allows only those Maven versions, and
+    only while the hub still locks the artifact."""
+    entry = allow.get(ga)
+    if entry is None:
+        return False
+    if isinstance(entry, str):
+        return True
+    return version in entry["versions"] and ga in hub
+
+
 def load_baseline(path):
     known = {}
     with open(path) as f:
@@ -297,7 +309,7 @@ def main():
         files = lockfiles_of[moddir]
         hub, where = hubs[files], ", ".join(files)
         for ga, v, scope in deps:
-            if ga in reactor or scope in SKIP_SCOPES or ga in allow:
+            if ga in reactor or scope in SKIP_SCOPES or allowed(allow, ga, v, hub):
                 continue
             if ga not in hub:
                 bazel, msg = {"missing"}, f"{module}: {ga}:{v} ({scope}) is not in {where}"
