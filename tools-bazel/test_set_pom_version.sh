@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Test for set_pom_version.sh on the repo's poms: only the repo-version lines
-# change, and a wrong artifactId or a root pom without the property fails.
+# change (never the root pom's external <parent>), and a wrong artifactId or a
+# root pom without the property fails.
 set -euo pipefail
 SCRIPT=tools-bazel/set_pom_version.sh
 PROP=io.confluent.common.version
@@ -19,11 +20,11 @@ OLD="$(sed -n "${OLD_LINE}s|.*<version>\(.*\)</version>.*|\1|p" pom.xml)"
 [ -n "$OLD" ] || fail "no project <version> in pom.xml"
 
 # check POM ARTIFACT_ID LINE...: the output differs from POM only on LINE...,
-# each with >$OLD< replaced by >$NEW<.
+# each with >$OLD< replaced by >$NEW<. ROOT overrides the root pom.
 check() {
   local pom="$1" aid="$2" out="$TMP/out.xml" want="" n line from=">$OLD<" to=">$NEW<"
   shift 2
-  bash "$SCRIPT" pom.xml "$pom" "$aid" "$NEW" "$PROP" > "$out" || fail "$pom: exit $?"
+  bash "$SCRIPT" "${ROOT:-pom.xml}" "$pom" "$aid" "$NEW" "$PROP" > "$out" || fail "$pom: exit $?"
   for n in "$@"; do want="$want${n}c${n}"$'\n'; done
   [ "$(diff "$pom" "$out" | grep '^[0-9]')"$'\n' = "$want" ] ||
     { diff "$pom" "$out" || true; fail "$pom: expected changes on lines $*"; }
@@ -34,6 +35,13 @@ check() {
 }
 
 check pom.xml common-parent "$OLD_LINE" "$(grep -n "<$PROP>" pom.xml | cut -d: -f1)"
+# A root <parent> is external: kept even when its <version> equals the repo's.
+awk -v v="$OLD" '1; /<modelVersion>/ && !d { d = 1
+  print "    <parent>\n        <groupId>io.confluent</groupId>\n        <artifactId>external-parent</artifactId>"
+  print "        <version>" v "</version>\n    </parent>" }' pom.xml > "$TMP/root.xml"
+ROOT="$TMP/root.xml" check "$TMP/root.xml" common-parent \
+  "$(version_line '<artifactId>common-parent</artifactId>' "$TMP/root.xml")" \
+  "$(grep -n "<$PROP>" "$TMP/root.xml" | cut -d: -f1)"
 check parent/pom.xml common "$(version_line '<parent>' parent/pom.xml)"
 check package/pom.xml common-package "$(version_line '<parent>' package/pom.xml)"
 # No <parent>: its own <version> carries the repo version.
