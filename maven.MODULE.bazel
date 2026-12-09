@@ -24,10 +24,8 @@ maven.install(
         # tools-bazel/drift_check.py resolves Maven at this pin.
         "org.apache.kafka:connect-api:8.5.0-677-ccs",
         "org.apache.kafka:connect-json:8.5.0-677-ccs",
-        # Versions the poms manage over the transitive ones.
-        "com.github.luben:zstd-jni:1.5.7-17",
+        # guava 32.1.3-jre's own version, which Maven picks; unpinned, coursier took 2.5.1.
         "com.google.errorprone:error_prone_annotations:2.21.1",
-        "org.xerial.snappy:snappy-java:1.1.10.11",
         # --- test scope (@maven is one resolver for the whole repo) ---
         "junit:junit:4.13.2",
         "org.mockito:mockito-core:5.23.0",
@@ -43,6 +41,8 @@ maven.install(
         "org.junit.vintage:junit-vintage-engine",
     ],
     boms = [
+        # pom.xml's confluent-common-bom.version, imported in dependencyManagement.
+        "io.confluent:confluent-common-bom:1.5.3",
         "org.junit:junit-bom:5.14.4",
     ],
     fail_if_repin_required = True,
