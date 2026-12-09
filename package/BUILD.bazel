@@ -60,18 +60,11 @@ pkg_zip(
 )
 
 # Extras publish as -<classifier>.<last extension> and are keyed by classifier, so
-# "package.tar" + a .gz file gives -package.tar.gz next to -package.zip.
-genrule(
-    name = "package_tar_gz",
-    srcs = [":package_tar"],
-    outs = ["package_tar.gz"],
-    cmd = "cp $< $@",
-)
-
+# "package.tar" + package_tar.tar.gz gives -package.tar.gz next to -package.zip.
 pom_export(
     name = "package",
     classifier_artifacts = {
-        ":package_tar_gz": "package.tar",
+        ":package_tar": "package.tar",
         ":package_zip": "package",
     },
     maven_coordinates = "io.confluent:common-package:$(maven_version)",
