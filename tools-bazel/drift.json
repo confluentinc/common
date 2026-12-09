@@ -1,0 +1,10 @@
+{
+  "root": "io.confluent:common-parent",
+  "lockfiles": [
+    "maven_install.json"
+  ],
+  "pin_properties": {
+    "kafka.version": "org.apache.kafka:connect-api"
+  },
+  "allow": {}
+}
