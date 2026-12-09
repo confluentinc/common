@@ -53,11 +53,11 @@ def _spotbugs_action(ctx, jars, classpath, out, exit_code):
     args.add_all(jars)
 
     # -exitcode ORs 1 (bugs), 2 (missing classes) and 4 (analysis error).
-    # Missing classes on the aux classpath aren't findings, so drop bit 2.
+    # Keep bit 2: a missing class means the aux classpath is wrong.
     ctx.actions.run_shell(
         inputs = depset(jars + [cp_file], transitive = [classpath]),
         outputs = [out, exit_code],
-        command = '"$1" "${@:2}" > %s 2>&1; echo $(( $? & ~2 )) > %s' % (out.path, exit_code.path),
+        command = '"$1" "${@:2}" > %s 2>&1; echo $? > %s' % (out.path, exit_code.path),
         arguments = [ctx.executable._spotbugs.path, args],
         tools = [ctx.executable._spotbugs],
         mnemonic = "AspectRulesLintSpotbugs",
