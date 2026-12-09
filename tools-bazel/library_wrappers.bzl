@@ -52,8 +52,8 @@ def pom_export(name, maven_coordinates, pom = "pom.xml", classifier_artifacts = 
     """POM-only artifact (Maven `<packaging>pom</packaging>`).
 
     Publishes `pom` itself, as Maven deploys it, with the repo version set to
-    $(maven_version) (set_pom_version.sh). Generates `<name>` (the POM) and
-    `<name>.publish`.
+    $(maven_version) (set_pom_version.sh). Generates `<name>` (the POM,
+    `<name>-pom.xml` like java_export's) and `<name>.publish`.
 
     Args:
       name: target name.
@@ -68,7 +68,7 @@ def pom_export(name, maven_coordinates, pom = "pom.xml", classifier_artifacts = 
     native.genrule(
         name = name,
         srcs = srcs,
-        outs = [name + ".pom"],
+        outs = [name + "-pom.xml"],
         cmd = "bash $(location //tools-bazel:set_pom_version.sh) $(location {root}) $(location {pom}) {artifact} $(maven_version) {prop} > $@".format(
             root = _ROOT_POM,
             pom = pom,
