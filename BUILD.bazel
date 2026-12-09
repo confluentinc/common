@@ -1,6 +1,16 @@
 load("@confluent_rules//bazelrc:bazel_helpers.bzl", "write_bazel_helpers")
 load("@confluent_rules//bazelrc:bazelrc_presets.bzl", "write_bazelrc_presets")
 
+# Read by //tools-bazel/lint:lint_versions_test.
+exports_files(
+    [
+        "checkstyle_tools_install.json",
+        "pom.xml",
+        "spotbugs_tools_install.json",
+    ],
+    visibility = ["//tools-bazel/lint:__pkg__"],
+)
+
 alias(
     name = "format",
     actual = "//tools/format",

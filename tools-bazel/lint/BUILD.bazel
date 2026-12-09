@@ -1,4 +1,5 @@
 load("@rules_java//java:defs.bzl", "java_binary")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
 java_binary(
     name = "checkstyle",
@@ -32,4 +33,21 @@ awk '
   }' $< > $@
 grep -q SuppressionFilter $@
 """,
+)
+
+# The lockfiles must pin the Checkstyle/SpotBugs versions pom.xml gives Maven.
+sh_test(
+    name = "lint_versions_test",
+    size = "small",
+    srcs = ["test_lint_versions.sh"],
+    args = [
+        "$(rootpath //:pom.xml)",
+        "$(rootpath //:checkstyle_tools_install.json)",
+        "$(rootpath //:spotbugs_tools_install.json)",
+    ],
+    data = [
+        "//:checkstyle_tools_install.json",
+        "//:pom.xml",
+        "//:spotbugs_tools_install.json",
+    ],
 )
