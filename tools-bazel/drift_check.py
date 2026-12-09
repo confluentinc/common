@@ -174,7 +174,9 @@ def in_range(java, maven_home, pairs, tmp):
     with open(src, "w") as f:
         f.write(RANGE_CHECK)
     args = [s for pair in pairs for s in pair]
-    out = subprocess.run([java, "-cp", jars[0], src, *args], check=True, stdout=subprocess.PIPE, text=True).stdout
+    # All of Maven's lib: maven-artifact's own deps vary by Maven version (3.9.4 needs commons-lang3).
+    classpath = os.path.join(maven_home, "lib", "*")
+    out = subprocess.run([java, "-cp", classpath, src, *args], check=True, stdout=subprocess.PIPE, text=True).stdout
     inside = [line == "true" for line in out.split()]
     if len(inside) != len(pairs):
         sys.exit(f"RangeCheck printed {out!r} for {pairs}")
