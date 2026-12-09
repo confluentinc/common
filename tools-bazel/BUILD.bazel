@@ -2,6 +2,8 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
 exports_files([
     "pom.tpl",
+    "rules_jvm_external_pom_only.patch",
+    "set_pom_version.sh",
     "stamp.sh",
 ])
 
