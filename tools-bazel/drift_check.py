@@ -10,7 +10,9 @@ beyond POMs.
     tools-bazel/drift_check.py [--mvn ./mvnw] [--config tools-bazel/drift.json] [--update-baseline]
 
 With "baseline" set in drift.json, differences listed in that file are known
-and only new ones fail.
+and only new ones fail. "module_lockfiles" maps module directories to the
+lockfiles of the hubs they build with ("*" is the default); without it, every
+module is checked against all lockfiles.
 """
 
 import argparse
@@ -19,7 +21,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 
 TREE_PLUGIN = "org.apache.maven.plugins:maven-dependency-plugin:3.8.1:tree"
 SKIP_SCOPES = {"system", "import"}
@@ -27,15 +28,45 @@ PARENT_VERSION = re.compile(r"(<parent>.*?<version>)([^<]*)(</version>)", re.S)
 
 
 def load_lock(paths):
-    """g:a -> set of versions, across all lockfiles."""
-    versions = {}
+    """lockfile -> g:a -> set of versions."""
+    locks = {}
     for path in paths:
         with open(path) as f:
             artifacts = json.load(f)["artifacts"]
+        versions = locks[path] = {}
         for key, entry in artifacts.items():
             ga = ":".join(key.split(":")[:2])
             versions.setdefault(ga, set()).add(entry["version"])
+    return locks
+
+
+def merge(locks, paths):
+    """g:a -> set of versions, across the given lockfiles."""
+    versions = {}
+    for path in paths:
+        for ga, vs in locks[path].items():
+            versions.setdefault(ga, set()).update(vs)
     return versions
+
+
+def module_lockfiles(cfg, modules):
+    """Module directory -> the lockfiles it is checked against."""
+    mapping = cfg.get("module_lockfiles")
+    if mapping is None:
+        return {m: tuple(cfg["lockfiles"]) for m in modules}
+    if "*" not in mapping:
+        sys.exit('drift.json "module_lockfiles" needs a "*" default')
+    for key, paths in mapping.items():
+        if key != "*" and key not in modules:
+            sys.exit(f'drift.json "module_lockfiles" names {key}, which is not a module directory')
+        if not paths or not set(paths) <= set(cfg["lockfiles"]):
+            sys.exit(f'drift.json "module_lockfiles" maps {key} to {paths}, not to entries of "lockfiles"')
+    return {m: tuple(mapping.get(m, mapping["*"])) for m in modules}
+
+
+def repin_command(lockfile):
+    # rules_jvm_external names a hub's lockfile <hub>_install.json.
+    return f"REPIN=1 bazel run @{os.path.basename(lockfile).removesuffix('_install.json')}//:pin"
 
 
 def locked(versions, ga):
@@ -82,13 +113,14 @@ def run_maven(mvn, args, out_name):
 
 
 def collect_trees(out_name):
+    """[(module directory, project, deps)]"""
     trees = []
     for dirpath, dirnames, filenames in os.walk("."):
         dirnames[:] = [d for d in dirnames if not d.startswith(("bazel-", "."))]
         if out_name in filenames:
             path = os.path.join(dirpath, out_name)
             with open(path) as f:
-                trees.append(parse_tree(f.read()))
+                trees.append((os.path.relpath(dirpath), *parse_tree(f.read())))
             os.remove(path)
     return trees
 
@@ -102,7 +134,8 @@ def main():
 
     with open(args.config) as f:
         cfg = json.load(f)
-    versions = load_lock(cfg["lockfiles"])
+    locks = load_lock(cfg["lockfiles"])
+    versions = merge(locks, cfg["lockfiles"])
     allow = cfg.get("allow", {})
 
     mvn_args = list(cfg.get("maven_args", []))
@@ -143,28 +176,37 @@ def main():
     if not trees:
         sys.exit("Maven wrote no dependency trees")
 
-    reactor = {project[0] for project, _ in trees}
-    release = re.match(r"\d+\.\d+\.\d+", next(v for (ga, v), _ in trees if ga == cfg["root"])).group()
+    reactor = {project[0] for _, project, _ in trees}
+    release = re.match(r"\d+\.\d+\.\d+", next(v for _, (ga, v), _ in trees if ga == cfg["root"])).group()
     problems = []
     for prop, v in sorted(release_pins.items()):
         if not v.startswith(release + "-"):
             problems.append(f"{prop}: Bazel pins {v}, outside this branch's {release} release line")
 
-    # g:a -> ({Maven versions}, Bazel versions or "missing"), and the findings behind it.
-    drift, findings = {}, {}
-    for (module, _), deps in sorted(trees):
+    # Each module is checked against its own hubs' lockfiles. g:a -> ({Maven
+    # versions}, {versions in the drifting modules' hubs, or "missing"}).
+    lockfiles_of = module_lockfiles(cfg, {d for d, _, _ in trees})
+    hubs = {files: merge(locks, files) for files in set(lockfiles_of.values())}
+    drift, findings, sources = {}, {}, {}
+    for moddir, (module, _), deps in sorted(trees):
+        files = lockfiles_of[moddir]
+        hub, where = hubs[files], ", ".join(files)
         for ga, v, scope in deps:
             if ga in reactor or scope in SKIP_SCOPES or ga in allow:
                 continue
-            if ga not in versions:
-                bazel, msg = "missing", f"{module}: {ga}:{v} ({scope}) is not in the Bazel lockfiles"
-            elif v not in versions[ga]:
-                bazel = ",".join(sorted(versions[ga]))
-                msg = f"{module}: {ga} is {v} in Maven ({scope}), {bazel} in Bazel"
+            if ga not in hub:
+                bazel, msg = {"missing"}, f"{module}: {ga}:{v} ({scope}) is not in {where}"
+            elif v not in hub[ga]:
+                bazel = hub[ga]
+                msg = f"{module}: {ga} is {v} in Maven ({scope}), {','.join(sorted(bazel))} in {where}"
             else:
                 continue
-            drift.setdefault(ga, (set(), bazel))[0].add(v)
+            mv, bv = drift.setdefault(ga, (set(), set()))
+            mv.add(v)
+            bv.update(bazel)
             findings.setdefault((ga, v), []).append(msg)
+            sources.setdefault((ga, v), set()).update(files)
+    drift = {ga: (mv, ",".join(sorted(bv))) for ga, (mv, bv) in drift.items()}
 
     baseline_path = cfg.get("baseline")
     if args.update_baseline:
@@ -178,11 +220,13 @@ def main():
         return 0
 
     known = load_baseline(baseline_path) if baseline_path else {}
+    repin = set()
     for ga, (mv, bazel) in sorted(drift.items()):
         base_mv, base_bazel = known.get(ga, (set(), None))
         for v in sorted(mv):
             if v not in base_mv or bazel != base_bazel:
                 problems += findings[(ga, v)]
+                repin |= sources[(ga, v)]
     stale = [ga for ga, (mv, bazel) in known.items() if ga not in drift or drift[ga][0] != mv or drift[ga][1] != bazel]
 
     pinned = ", ".join(f"{k}={v}" for k, v in sorted(pins.items()))
@@ -193,8 +237,10 @@ def main():
         print(f"\n{len(problems)} drift finding(s):")
         for p in sorted(set(problems)):
             print("  " + p)
-        print("\nRepin Bazel (REPIN=1 bazel run @maven//:pin) or fix the pom. For an intended")
-        print('difference, add the artifact to "allow" in ' + args.config + " with the reason.")
+        print("\nSet the version in maven.MODULE.bazel (or fix the pom), then repin the module's hub:")
+        for p in sorted(repin or cfg["lockfiles"]):
+            print("  " + repin_command(p))
+        print(f'For an intended difference, add the artifact to "allow" in {args.config} with the reason.')
     if stale:
         print(f"\n{len(stale)} baseline entr{'y has' if len(stale) == 1 else 'ies have'} changed or gone: {', '.join(sorted(stale))}")
         print("Rerun with --update-baseline and commit the result.")
