@@ -17,3 +17,15 @@ sh_test(
     data = ["normalize_jar.sh"],
     tags = ["no-sandbox"],
 )
+
+sh_test(
+    name = "set_pom_version_test",
+    srcs = ["test_set_pom_version.sh"],
+    data = [
+        "set_pom_version.sh",
+        "//:pom.xml",
+        "//assembly-plugin-boilerplate:pom.xml",
+        "//package:pom.xml",
+        "//parent:pom.xml",
+    ],
+)

@@ -4,6 +4,11 @@ load("@rules_pkg//pkg:zip.bzl", "pkg_zip")
 load("//tools-bazel:library_wrappers.bzl", "pom_export")
 load("//tools-bazel:maven_package.bzl", "maven_runtime_jars")
 
+exports_files(
+    ["pom.xml"],
+    visibility = ["//tools-bazel:__pkg__"],
+)
+
 # Maven's -package.tar.gz / -package.zip (src/assembly/package.xml): docs plus
 # this pom's dependencies and their runtime closure.
 maven_runtime_jars(
