@@ -6,6 +6,8 @@ this repo's java_exports), the jar it provides, and the edges between them.
 Like the Maven plugin (includeTestScope=true), the test deps are included.
 """
 
+load("@rules_java//java:defs.bzl", "JavaInfo")
+
 _SbomInfo = provider(
     doc = "Maven coordinates reachable from a target.",
     fields = {
@@ -40,6 +42,10 @@ def _jar(target, ctx):
         return ctx.rule.file.jar
     if ctx.rule.kind == "maven_project_jar":
         return target[DefaultInfo].files.to_list()[0]
+
+    # Returning None would silently drop this jar and its edges.
+    if target.label.workspace_name and JavaInfo in target and target[JavaInfo].runtime_output_jars:
+        fail("%s: unsupported kind %s for a maven_coordinates SBOM component" % (target.label, ctx.rule.kind))
 
     # A java_export's java_library: its maven_project_jar is the component.
     return None
