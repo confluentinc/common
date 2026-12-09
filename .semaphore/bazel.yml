@@ -1,0 +1,26 @@
+version: v1.0
+name: bazel
+agent:
+  machine:
+    type: s1-prod-ubuntu24-04-amd64-1
+
+execution_time_limit:
+  minutes: 30
+
+global_job_config:
+  prologue:
+    commands:
+      - checkout
+      - . set-cp-java-version
+      - . cache-maven restore
+
+blocks:
+  - name: Bazel Drift Check
+    dependencies: []
+    run:
+      when: "change_in('/', {exclude: ['/.deployed-versions/', '/.github/', '/service.yml', '/README.md'], default_branch: 'master'})"
+    task:
+      jobs:
+        - name: Bazel Drift Check
+          commands:
+            - python3 tools-bazel/drift_check.py
