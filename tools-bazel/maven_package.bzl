@@ -5,6 +5,8 @@ published jars as `<artifactId>-$(maven_version).jar`, third-party jars as
 downloaded (not RJE's manifest-stamped copies).
 """
 
+load("@rules_java//java/common:java_info.bzl", "JavaInfo")
+
 _JarsInfo = provider("Runtime jars to package.", fields = {"jars": "depset of (file name, File)"})
 
 _ATTRS = ["deps", "exports", "runtime_deps", "target"]
@@ -14,12 +16,17 @@ def _jars_aspect_impl(target, ctx):
         return [_JarsInfo(jars = depset())]
 
     direct = []
-    if ctx.rule.kind == "jvm_import":
+    kind = ctx.rule.kind
+    if kind == "jvm_import":
         direct = [(f.basename, f) for f in ctx.rule.files.jar + ctx.rule.files.jars]
-    elif ctx.rule.kind == "maven_project_jar":
+    elif kind == "maven_project_jar":
         coords = ctx.rule.attr.maven_coordinates.replace("$(maven_version)", ctx.var["maven_version"])
         parts = coords.split(":")
         direct = [("%s-%s.jar" % (parts[1], parts[-1]), target[DefaultInfo].files.to_list()[0])]
+    elif kind == "java_import" or target.label.workspace_name:
+        # Main-repo java_library jars are inside their java_export's jar.
+        if JavaInfo in target and target[JavaInfo].runtime_output_jars:
+            fail("maven_runtime_jars: %s (%s) has runtime jars, but only jvm_import and java_export are packaged" % (target.label, kind))
 
     transitive = []
     for attr in _ATTRS:
