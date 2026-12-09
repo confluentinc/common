@@ -24,6 +24,7 @@ import glob
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -200,7 +201,8 @@ def main():
     with open(args.config) as f:
         cfg = json.load(f)
     locks = load_lock(cfg["lockfiles"])
-    versions = merge(locks, cfg["lockfiles"])
+    # Pins follow the default hub, which the root and most modules build with.
+    versions = merge(locks, cfg.get("module_lockfiles", {}).get("*", cfg["lockfiles"]))
     allow = cfg.get("allow", {})
 
     mvn_args = list(cfg.get("maven_args", []))
@@ -221,6 +223,10 @@ def main():
     out_name = f"drift-tree-{os.getpid()}.txt"
     overrides, fixed, ranges, problems = {}, {}, [], []
     originals = {}
+    # Restore the poms on kill or hangup too; leave nohup's ignored SIGHUP alone.
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(sig) is not signal.SIG_IGN:
+            signal.signal(sig, lambda signum, _: sys.exit(128 + signum))
     try:
         with tempfile.TemporaryDirectory() as tmp:
             texts = {}
@@ -277,7 +283,7 @@ def main():
     reactor = {ga for _, (ga, _, _), _ in trees}
     release = re.match(r"\d+\.\d+\.\d+", next(v for _, (ga, _, v), _ in trees if ga == cfg["root"])).group()
     for name, v in sorted(release_pins.items()):
-        if not v.startswith(release + "-"):
+        if name not in fixed and not v.startswith(release + "-"):
             problems.append(f"{name}: Bazel pins {v}, outside this branch's {release} release line")
     lockfiles_of = module_lockfiles(cfg, {d for d, _, _ in trees})
     skipped = sorted(d for d, (_, packaging, _), _ in trees if packaging == "pom")
