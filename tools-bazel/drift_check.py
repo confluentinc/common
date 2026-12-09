@@ -3,9 +3,13 @@
 
 Maven's version ranges would resolve to the newest upstream build, so they are
 pinned to the versions Bazel locks (tools-bazel/drift.json): only a pom or
-lockfile change can fail the check, not an upstream publish. Maven only
+lockfile change can fail the check, not an upstream publish. A pinned item the
+poms declare as a range fails when Bazel's version is outside it (Maven's own
+range semantics); one they declare as a fixed version isn't overridden, so
+Maven resolves it and the lockfile comparison catches a mismatch. Maven only
 collects the graph (dependency:tree), so nothing is compiled or downloaded
-beyond POMs.
+beyond POMs. POM-only modules are skipped: Bazel builds nothing from them, and
+the jar modules' own trees cover their dependencies.
 
     tools-bazel/drift_check.py [--mvn ./mvnw] [--config tools-bazel/drift.json] [--update-baseline]
 
@@ -16,13 +20,18 @@ module is checked against all lockfiles.
 """
 
 import argparse
+import glob
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
+import xml.etree.ElementTree as ET
 
 TREE_PLUGIN = "org.apache.maven.plugins:maven-dependency-plugin:3.8.1:tree"
+EFFECTIVE_POM = "org.apache.maven.plugins:maven-help-plugin:3.5.1:effective-pom"
+POM_NS = "{http://maven.apache.org/POM/4.0.0}"
 SKIP_SCOPES = {"system", "import"}
 PARENT_VERSION = re.compile(r"(<parent>.*?<version>)([^<]*)(</version>)", re.S)
 
@@ -77,10 +86,10 @@ def locked(versions, ga):
 
 
 def parse_tree(text):
-    """(project g:a:v, [(g:a, version, scope)]) from a dependency:tree text file."""
+    """((g:a, packaging, version), [(g:a, version, scope)]) from a dependency:tree text file."""
     lines = [l for l in text.splitlines() if l.strip()]
     root = lines[0].split(":")
-    project = (f"{root[0]}:{root[1]}", root[-1])
+    project = (f"{root[0]}:{root[1]}", root[2], root[-1])
     deps = []
     for line in lines[1:]:
         coords = re.sub(r"^[|+\\\- ]+", "", line).split(" ")[0].split(":")
@@ -106,22 +115,78 @@ def load_baseline(path):
     return known
 
 
+def is_range(spec):
+    # How VersionRange.createFromVersionSpec tells a range from a version.
+    return spec.startswith(("[", "("))
+
+
+def declared_properties(mvn, args, props, tmp):
+    """(Maven home, java, {property: {values in the reactor's effective poms}})."""
+    out = os.path.join(tmp, "effective-pom.xml")
+    cmd = [*mvn.split(), "-V", "-B", "-q", EFFECTIVE_POM, f"-Doutput={out}", *args]
+    print("+", " ".join(cmd), flush=True)
+    run = subprocess.run(cmd, stdout=subprocess.PIPE, text=True)
+    print(run.stdout, end="", flush=True)
+    run.check_returncode()
+    home = re.search(r"^Maven home: (.+)$", run.stdout, re.M).group(1)
+    java = os.path.join(re.search(r"runtime: (.+)$", run.stdout, re.M).group(1), "bin", "java")
+    root = ET.parse(out).getroot()
+    values = {p: set() for p in props}
+    for project in [root] if root.tag == POM_NS + "project" else root.findall(POM_NS + "project"):
+        for e in project.findall(POM_NS + "properties/*"):
+            if e.tag.removeprefix(POM_NS) in values:
+                values[e.tag.removeprefix(POM_NS)].add((e.text or "").strip())
+    return home, java, values
+
+
+RANGE_CHECK = """\
+import org.apache.maven.artifact.versioning.DefaultArtifactVersion;
+import org.apache.maven.artifact.versioning.VersionRange;
+
+class RangeCheck {
+    public static void main(String[] args) throws Exception {
+        for (int i = 0; i < args.length; i += 2)
+            System.out.println(VersionRange.createFromVersionSpec(args[i]).containsVersion(new DefaultArtifactVersion(args[i + 1])));
+    }
+}
+"""
+
+
+def in_range(java, maven_home, pairs, tmp):
+    """[range contains version] for (range, version) pairs, by Maven's VersionRange, in one JVM."""
+    jars = glob.glob(os.path.join(maven_home, "lib", "maven-artifact-*.jar"))
+    if len(jars) != 1:
+        sys.exit(f"Expected one maven-artifact jar in {maven_home}/lib, found {jars}")
+    src = os.path.join(tmp, "RangeCheck.java")
+    with open(src, "w") as f:
+        f.write(RANGE_CHECK)
+    args = [s for pair in pairs for s in pair]
+    out = subprocess.run([java, "-cp", jars[0], src, *args], check=True, stdout=subprocess.PIPE, text=True).stdout
+    inside = [line == "true" for line in out.split()]
+    if len(inside) != len(pairs):
+        sys.exit(f"RangeCheck printed {out!r} for {pairs}")
+    return inside
+
+
 def run_maven(mvn, args, out_name):
     cmd = [*mvn.split(), "-B", "-q", TREE_PLUGIN, f"-DoutputFile={out_name}", "-DoutputType=text", *args]
     print("+", " ".join(cmd), flush=True)
     subprocess.run(cmd, check=True)
 
 
-def collect_trees(out_name):
-    """[(module directory, project, deps)]"""
-    trees = []
+def tree_files(out_name):
     for dirpath, dirnames, filenames in os.walk("."):
         dirnames[:] = [d for d in dirnames if not d.startswith(("bazel-", "."))]
         if out_name in filenames:
-            path = os.path.join(dirpath, out_name)
-            with open(path) as f:
-                trees.append((os.path.relpath(dirpath), *parse_tree(f.read())))
-            os.remove(path)
+            yield os.path.join(dirpath, out_name)
+
+
+def collect_trees(out_name):
+    """[(module directory, project, deps)]"""
+    trees = []
+    for path in tree_files(out_name):
+        with open(path) as f:
+            trees.append((os.path.relpath(os.path.dirname(path)), *parse_tree(f.read())))
     return trees
 
 
@@ -139,56 +204,90 @@ def main():
     allow = cfg.get("allow", {})
 
     mvn_args = list(cfg.get("maven_args", []))
-    pins = {prop: locked(versions, ga) for prop, ga in cfg.get("pin_properties", {}).items()}
-    mvn_args += [f"-D{prop}={v}" for prop, v in pins.items()]
-    release_pins = dict(pins)
-
+    prop_pins = {prop: locked(versions, ga) for prop, ga in cfg.get("pin_properties", {}).items()}
+    release_pins = dict(prop_pins)
     # Parent and dependency versions written as ranges can't be overridden
     # with -D, so the poms are rewritten for the run and restored after.
-    rewrites = {}
+    pom_pins = []  # (name, pom, pattern, Bazel's version)
     if "pin_parent" in cfg:
-        pins["<parent>"] = release_pins["<parent>"] = parent = locked(versions, cfg["pin_parent"])
-        rewrites.setdefault("pom.xml", []).append((PARENT_VERSION, parent))
+        release_pins["<parent>"] = parent = locked(versions, cfg["pin_parent"])
+        pom_pins.append(("<parent>", "pom.xml", PARENT_VERSION, parent))
     for pom, gas in cfg.get("pin_dependencies", {}).items():
         for ga in gas:
             g, a = ga.split(":")
-            pins[ga] = v = locked(versions, ga)
             pattern = re.compile(rf"(<groupId>{re.escape(g)}</groupId>\s*<artifactId>{re.escape(a)}</artifactId>\s*<version>)([^<]*)(</version>)")
-            rewrites.setdefault(pom, []).append((pattern, v))
+            pom_pins.append((ga, pom, pattern, locked(versions, ga)))
+
     out_name = f"drift-tree-{os.getpid()}.txt"
+    overrides, fixed, ranges, problems = {}, {}, [], []
     originals = {}
     try:
-        for pom, subs in rewrites.items():
-            with open(pom) as f:
-                originals[pom] = text = f.read()
-            for pattern, v in subs:
-                text, n = pattern.subn(lambda m, v=v: m.group(1) + v + m.group(3), text, count=1)
-                if not n:
+        with tempfile.TemporaryDirectory() as tmp:
+            texts = {}
+            for name, pom, pattern, v in pom_pins:
+                if pom not in texts:
+                    with open(pom) as f:
+                        originals[pom] = texts[pom] = f.read()
+                m = pattern.search(texts[pom])
+                if not m:
                     sys.exit(f"drift.json pins a version in {pom} that isn't there: {pattern.pattern}")
-            with open(pom, "w") as f:
-                f.write(text)
-        run_maven(args.mvn, mvn_args, out_name)
+                spec = m.group(2).strip()
+                if is_range(spec):
+                    overrides[name] = v
+                    ranges.append((name, spec, v))
+                    texts[pom] = texts[pom][:m.start(2)] + v + texts[pom][m.end(2):]
+                else:
+                    fixed[name] = spec
+            for pom, text in texts.items():
+                if text != originals[pom]:
+                    with open(pom, "w") as f:
+                        f.write(text)
+
+            # Properties as Maven interpolates them (possibly from a parent),
+            # before any -D override.
+            home, java, declared = declared_properties(args.mvn, mvn_args, prop_pins, tmp)
+            for prop, v in prop_pins.items():
+                specs = declared[prop]
+                if not specs:
+                    sys.exit(f"drift.json pins {prop}, which no pom defines")
+                if len({is_range(s) for s in specs}) > 1:
+                    sys.exit(f"{prop} is a range in some modules and fixed in others: {sorted(specs)}")
+                if is_range(next(iter(specs))):
+                    overrides[prop] = v
+                    ranges += [(prop, s, v) for s in sorted(specs)]
+                else:
+                    fixed[prop] = ",".join(sorted(specs))
+            if ranges:
+                inside = in_range(java, home, [(spec, v) for _, spec, v in ranges], tmp)
+                for (name, spec, v), ok in zip(ranges, inside):
+                    if not ok:
+                        problems.append(f"{name}: Bazel pins {v}, outside the pom's {spec}")
+
+        run_maven(args.mvn, mvn_args + [f"-D{p}={v}" for p, v in overrides.items() if p in prop_pins], out_name)
+        trees = collect_trees(out_name)
     finally:
         for pom, text in originals.items():
             with open(pom, "w") as f:
                 f.write(text)
-    trees = collect_trees(out_name)
+        for path in tree_files(out_name):
+            os.remove(path)
     if not trees:
         sys.exit("Maven wrote no dependency trees")
 
-    reactor = {project[0] for _, project, _ in trees}
-    release = re.match(r"\d+\.\d+\.\d+", next(v for _, (ga, v), _ in trees if ga == cfg["root"])).group()
-    problems = []
-    for prop, v in sorted(release_pins.items()):
+    reactor = {ga for _, (ga, _, _), _ in trees}
+    release = re.match(r"\d+\.\d+\.\d+", next(v for _, (ga, _, v), _ in trees if ga == cfg["root"])).group()
+    for name, v in sorted(release_pins.items()):
         if not v.startswith(release + "-"):
-            problems.append(f"{prop}: Bazel pins {v}, outside this branch's {release} release line")
+            problems.append(f"{name}: Bazel pins {v}, outside this branch's {release} release line")
+    lockfiles_of = module_lockfiles(cfg, {d for d, _, _ in trees})
+    skipped = sorted(d for d, (_, packaging, _), _ in trees if packaging == "pom")
+    trees = [t for t in trees if t[0] not in skipped]
 
     # Each module is checked against its own hubs' lockfiles. g:a -> ({Maven
     # versions}, {versions in the drifting modules' hubs, or "missing"}).
-    lockfiles_of = module_lockfiles(cfg, {d for d, _, _ in trees})
     hubs = {files: merge(locks, files) for files in set(lockfiles_of.values())}
     drift, findings, sources = {}, {}, {}
-    for moddir, (module, _), deps in sorted(trees):
+    for moddir, (module, _, _), deps in sorted(trees):
         files = lockfiles_of[moddir]
         hub, where = hubs[files], ", ".join(files)
         for ga, v, scope in deps:
@@ -229,8 +328,12 @@ def main():
                 repin |= sources[(ga, v)]
     stale = [ga for ga, (mv, bazel) in known.items() if ga not in drift or drift[ga][0] != mv or drift[ga][1] != bazel]
 
-    pinned = ", ".join(f"{k}={v}" for k, v in sorted(pins.items()))
-    print(f"Checked {len(trees)} modules against {', '.join(cfg['lockfiles'])} ({pinned}).")
+    pinned = ", ".join(f"{k}={v}" for k, v in sorted(overrides.items()))
+    print(f"Checked {len(trees)} modules against {', '.join(cfg['lockfiles'])}" + (f" ({pinned})." if pinned else "."))
+    if skipped:
+        print(f"Skipped POM-only modules: {', '.join(skipped)}.")
+    if fixed:
+        print("Fixed in the poms, not overridden: " + ", ".join(f"{k}={v}" for k, v in sorted(fixed.items())))
     if known:
         print(f"{len(known)} known differences in {baseline_path}.")
     if problems:
