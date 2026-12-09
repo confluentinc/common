@@ -20,15 +20,17 @@ maven.install(
         "io.confluent:logredactor:1.0.18",
         "org.apache.logging.log4j:log4j-core:2.26.1",
         "com.google.guava:guava:32.1.3-jre",
-        # Kafka connect-* come from the Maven property `kafka.version`, a RANGE
-        # [8.5.0-0-0-ccs, 8.5.1-0-0-ccs). Pinned to the concrete latest-in-range
-        # (8.5.0-102-ccs) so the lockfile is deterministic; Renovate/repin bumps
-        # it. Recorded in the Phase-7 Handoff.
-        "org.apache.kafka:connect-api:8.5.0-102-ccs",
-        "org.apache.kafka:connect-json:8.5.0-102-ccs",
+        # `kafka.version` is a range in the pom; pinned to a build in it.
+        # tools-bazel/drift_check.py resolves Maven at this pin.
+        "org.apache.kafka:connect-api:8.5.0-677-ccs",
+        "org.apache.kafka:connect-json:8.5.0-677-ccs",
+        # Versions the poms manage over the transitive ones.
+        "com.github.luben:zstd-jni:1.5.7-17",
+        "com.google.errorprone:error_prone_annotations:2.21.1",
+        "org.xerial.snappy:snappy-java:1.1.10.11",
         # --- test scope (@maven is one resolver for the whole repo) ---
         "junit:junit:4.13.2",
-        "org.mockito:mockito-core:4.11.0",
+        "org.mockito:mockito-core:5.23.0",
         "org.hamcrest:hamcrest-all:1.3",
         "javax.xml.bind:jaxb-api:2.3.1",
         # JUnit 5 platform + vintage engine (JUNIT5_VINTAGE_DEPS from
