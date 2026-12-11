@@ -117,3 +117,10 @@ after_pipeline:
               sem-trigger -p kafka-connect-replicator -b $SEMAPHORE_GIT_BRANCH -f .semaphore/semaphore.yml
               sem-trigger -p hub-client -b $SEMAPHORE_GIT_BRANCH -f .semaphore/semaphore.yml
             fi
+
+# Not a ServiceBot-managed section, so it survives regeneration.
+promotions:
+  - name: Bazel
+    pipeline_file: bazel.yml
+    auto_promote:
+      when: "true"
