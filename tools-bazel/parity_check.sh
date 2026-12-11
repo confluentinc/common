@@ -92,8 +92,10 @@ bazel build "$BAZEL_TARGET" || { echo "RESULT: FAIL $COORDS"; exit 1; }
 if bazel query "${BAZEL_TARGET}.publish" >/dev/null 2>&1; then
   bazel build "${BAZEL_TARGET}.publish" || { echo "RESULT: FAIL $COORDS"; exit 1; }   # materializes the generated POM
 fi
-# java_export / maven_export write <name>-pom.xml under bazel-bin.
-BZL_POM="$(find -L bazel-bin -name "*$(echo "$BAZEL_TARGET" | sed 's#.*:##')*pom.xml" 2>/dev/null | head -n1 || true)"
+# java_export / pom_export write <name>-pom.xml under bazel-bin.
+BZL_PKG="$(echo "$BAZEL_TARGET" | sed -e 's#^//##' -e 's#:.*##')"
+BZL_POM="bazel-bin/$BZL_PKG/$(echo "$BAZEL_TARGET" | sed 's#.*:##')-pom.xml"
+[ -f "$BZL_POM" ] || BZL_POM=""
 
 # 3a) JAR: compare normalized content (sha256), not raw bytes or entry sets —
 # manifest/timestamps/entry order differ even when class/resource bytes match,

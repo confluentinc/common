@@ -1,0 +1,29 @@
+load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files")
+load("@rules_pkg//pkg:zip.bzl", "pkg_zip")
+load("//tools-bazel:library_wrappers.bzl", "pom_export")
+
+exports_files(
+    ["pom.xml"],
+    visibility = ["//tools-bazel:__pkg__"],
+)
+
+# Maven's -resources.zip (src/assembly/resources.xml): the boilerplate file under
+# <artifactId>-<version>/.
+pkg_files(
+    name = "resources_files",
+    srcs = ["//:src/assembly/common-docker-package.xml"],
+    attributes = pkg_attributes(mode = "0644"),
+)
+
+pkg_zip(
+    name = "resources",
+    srcs = [":resources_files"],
+    package_dir = "assembly-plugin-boilerplate-$(maven_version)",
+)
+
+pom_export(
+    name = "assembly-plugin-boilerplate",
+    classifier_artifacts = {":resources": "resources"},
+    maven_coordinates = "io.confluent:assembly-plugin-boilerplate:$(maven_version)",
+    visibility = ["//visibility:public"],
+)

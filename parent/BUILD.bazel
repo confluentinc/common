@@ -1,0 +1,12 @@
+load("//tools-bazel:library_wrappers.bzl", "pom_export")
+
+exports_files(
+    ["pom.xml"],
+    visibility = ["//tools-bazel:__pkg__"],
+)
+
+pom_export(
+    name = "parent",
+    maven_coordinates = "io.confluent:common:$(maven_version)",
+    visibility = ["//visibility:public"],
+)
