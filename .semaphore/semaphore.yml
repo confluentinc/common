@@ -89,7 +89,17 @@ blocks:
               else \
                   echo "PR is targeted to ${SEMAPHORE_GIT_BRANCH} branch which is not CP nightly or master branch. Skipping cp-jar-build task."; \
               fi;
-
+  - name: Bazel Drift Check
+    dependencies: []
+    run:
+      when: "pull_request =~ '.*' and change_in('/', {exclude: ['/.deployed-versions/', '/.github/', '/service.yml', '/README.md'], default_branch: 'master'})"
+    execution_time_limit:
+      minutes: 30
+    task:
+      jobs:
+        - name: Bazel Drift Check
+          commands:
+            - python3 tools-bazel/drift_check.py
 after_pipeline:
   task:
     agent:
@@ -117,10 +127,3 @@ after_pipeline:
               sem-trigger -p kafka-connect-replicator -b $SEMAPHORE_GIT_BRANCH -f .semaphore/semaphore.yml
               sem-trigger -p hub-client -b $SEMAPHORE_GIT_BRANCH -f .semaphore/semaphore.yml
             fi
-
-# Not a ServiceBot-managed section, so it survives regeneration.
-promotions:
-  - name: Bazel
-    pipeline_file: bazel.yml
-    auto_promote:
-      when: "true"
