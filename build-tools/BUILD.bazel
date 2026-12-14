@@ -5,5 +5,13 @@ java_export(
     maven_coordinates = "io.confluent:build-tools:$(maven_version)",
     resource_strip_prefix = "build-tools/src/main/resources",
     resources = glob(["src/main/resources/**"]),
+    # build-tools does not inherit common-parent, so Maven publishes no SBOM.
+    sbom = False,
     visibility = ["//visibility:public"],
 )
+
+# Read by the checkstyle lint aspect (//tools-bazel/lint).
+exports_files([
+    "src/main/resources/checkstyle/checkstyle.xml",
+    "src/main/resources/checkstyle/common-suppressions.xml",
+])

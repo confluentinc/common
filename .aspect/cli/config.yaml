@@ -1,0 +1,4 @@
+lint:
+  aspects:
+    - //tools-bazel/lint:linters.bzl%checkstyle
+    - //tools-bazel/lint:linters.bzl%spotbugs
