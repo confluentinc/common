@@ -302,6 +302,8 @@ def main():
     lockfiles_of = module_lockfiles(cfg, {d for d, _, _ in trees})
     skipped = sorted(d for d, (_, packaging, _), _ in trees if packaging == "pom")
     trees = [t for t in trees if t[0] not in skipped]
+    if not trees:
+        sys.exit(f"No modules to check: all are POM-only ({', '.join(skipped)})")
 
     # Each module is checked against its own hubs' lockfiles. g:a -> ({Maven
     # versions}, {versions in the drifting modules' hubs, or "missing"}).
