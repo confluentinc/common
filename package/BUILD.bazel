@@ -51,6 +51,7 @@ _SRCS = [
 pkg_tar(
     name = "package_tar",
     srcs = _SRCS,
+    create_parents = False,
     extension = "tar.gz",
 )
 
@@ -64,6 +65,8 @@ pkg_zip(
 pom_export(
     name = "package",
     classifier_artifacts = {
+        # RJE 7.2 treats tar.gz as one extension, so this publishes -package.tar.tar.gz;
+        # "package" would collide with the zip's key, so the RJE bump must rework this.
         ":package_tar": "package.tar",
         ":package_zip": "package",
     },
