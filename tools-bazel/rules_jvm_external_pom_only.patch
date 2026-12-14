@@ -1,0 +1,31 @@
+Backport of bazel-contrib/rules_jvm_external#1574: let maven_publish publish a POM with no main artifact.
+
+--- a/private/tools/java/com/github/bazelbuild/rules_jvm_external/maven/MavenPublisher.java
++++ b/private/tools/java/com/github/bazelbuild/rules_jvm_external/maven/MavenPublisher.java
+@@ -174,15 +174,17 @@
+     List<CompletableFuture<Void>> futures = new ArrayList<>();
+     futures.add(upload(repo, credentials, coords, ".pom", pom, signingMetadata, executor));
+ 
+-    futures.add(
+-        upload(
+-            repo,
+-            credentials,
+-            coords,
+-            "." + getFileExtension(mainArtifactPath),
+-            Paths.get(mainArtifactPath),
+-            signingMetadata,
+-            executor));
++    if (!mainArtifactPath.isEmpty()) {
++      futures.add(
++          upload(
++              repo,
++              credentials,
++              coords,
++              "." + getFileExtension(mainArtifactPath),
++              Paths.get(mainArtifactPath),
++              signingMetadata,
++              executor));
++    }
+ 
+     if (!Strings.isNullOrEmpty(extraArtifacts)) {
+       List<String> extraArtifactTuples = Splitter.onPattern(",").splitToList(extraArtifacts);
