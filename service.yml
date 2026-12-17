@@ -17,6 +17,13 @@ semaphore:
   extra_deploy_args: "-Pjenkins"
   extra_build_args: "-Pjenkins"
   downstream_projects: ["rest-utils", "ksql", "newwave", "kafka-connect-replicator", "hub-client"]
+  # PR-only: with fail_fast, a failure on master or .x would cancel Release.
+  custom_blocks:
+    - name: Bazel Drift Check
+      run_when: "pull_request =~ '.*' and change_in('/', {exclude: ['/.deployed-versions/', '/.github/', '/service.yml', '/README.md'], default_branch: 'master'})"
+      execution_time_limit_minutes: 30
+      commands:
+        - python3 tools-bazel/drift_check.py
 git:
   enable: true
 code_artifact:
