@@ -1,5 +1,40 @@
 load("@confluent_rules//bazelrc:bazel_helpers.bzl", "write_bazel_helpers")
 load("@confluent_rules//bazelrc:bazelrc_presets.bzl", "write_bazelrc_presets")
+load("//tools-bazel:library_wrappers.bzl", "pom_export")
+
+exports_files(
+    ["pom.xml"],
+    visibility = ["//:__subpackages__"],
+)
+
+pom_export(
+    name = "common-parent",
+    maven_coordinates = "io.confluent:common-parent:$(maven_version)",
+    visibility = ["//visibility:public"],
+)
+
+# package/src/assembly/package.xml's fileSet (from ${project.parent.basedir}).
+filegroup(
+    name = "package_docs",
+    srcs = ["version.txt"] + glob([
+        "README*",
+        "LICENSE*",
+        "NOTICE*",
+    ]),
+    visibility = ["//package:__pkg__"],
+)
+
+filegroup(
+    name = "package_licenses",
+    srcs = glob(["licenses/*"]),
+    visibility = ["//package:__pkg__"],
+)
+
+# src/assembly/resources.xml's fileSet, for assembly-plugin-boilerplate.
+exports_files(
+    ["src/assembly/common-docker-package.xml"],
+    visibility = ["//assembly-plugin-boilerplate:__pkg__"],
+)
 
 alias(
     name = "format",
