@@ -54,10 +54,17 @@ def _spotbugs_action(ctx, jars, classpath, out, exit_code):
 
     # -exitcode ORs 1 (bugs), 2 (missing classes) and 4 (analysis error).
     # Keep bit 2: a missing class means the aux classpath is wrong.
+    if exit_code:
+        outputs = [out, exit_code]
+        command = '"$1" "${@:2}" > %s 2>&1; echo $? > %s' % (out.path, exit_code.path)
+    else:
+        # fail_on_violation gives no exit-code file: fail the action instead, as rules_lint's checkstyle_action does.
+        outputs = [out]
+        command = '"$1" "${@:2}" && touch %s' % out.path
     ctx.actions.run_shell(
         inputs = depset(jars + [cp_file], transitive = [classpath]),
-        outputs = [out, exit_code],
-        command = '"$1" "${@:2}" > %s 2>&1; echo $? > %s' % (out.path, exit_code.path),
+        outputs = outputs,
+        command = command,
         arguments = [ctx.executable._spotbugs.path, args],
         tools = [ctx.executable._spotbugs],
         mnemonic = "AspectRulesLintSpotbugs",
