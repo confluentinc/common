@@ -12,11 +12,23 @@ java_plugin(
     deps = ["@maven//:org_apache_logging_log4j_log4j_core"],
 )
 
+# Test-scope deps; also listed in the SBOM, as Maven does.
+_TEST_DEPS = [
+    "//logging",
+    "@maven//:junit_junit",
+    "@maven//:org_apache_kafka_connect_api",
+    "@maven//:org_apache_logging_log4j_log4j_api",
+    "@maven//:org_apache_logging_log4j_log4j_core",
+    "@maven//:org_hamcrest_hamcrest_all",
+    "@maven//:org_mockito_mockito_core",
+]
+
 java_export(
     name = "log4j2-extensions",
     srcs = glob(["src/main/java/**/*.java"]),
     maven_coordinates = "io.confluent:confluent-log4j2-extensions:$(maven_version)",
     plugins = [":log4j2_plugin_processor"],
+    sbom_test_deps = _TEST_DEPS,
     visibility = ["//visibility:public"],
     deps = [
         "//logging",
@@ -35,14 +47,5 @@ jvm_junit_test_suite(
         "@maven//:org_junit_platform_junit_platform_reporting",
         "@maven//:org_junit_vintage_junit_vintage_engine",
     ],
-    deps = [
-        ":log4j2-extensions",
-        "//logging",
-        "@maven//:junit_junit",
-        "@maven//:org_apache_kafka_connect_api",
-        "@maven//:org_apache_logging_log4j_log4j_api",
-        "@maven//:org_apache_logging_log4j_log4j_core",
-        "@maven//:org_hamcrest_hamcrest_all",
-        "@maven//:org_mockito_mockito_core",
-    ],
+    deps = [":log4j2-extensions"] + _TEST_DEPS,
 )

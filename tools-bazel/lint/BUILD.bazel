@@ -1,0 +1,53 @@
+load("@rules_java//java:defs.bzl", "java_binary")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+java_binary(
+    name = "checkstyle",
+    main_class = "com.puppycrawl.tools.checkstyle.Main",
+    runtime_deps = ["@checkstyle_tools//:com_puppycrawl_tools_checkstyle"],
+)
+
+java_binary(
+    name = "spotbugs",
+    main_class = "edu.umd.cs.findbugs.FindBugs2",
+    runtime_deps = [
+        "@spotbugs_tools//:com_github_spotbugs_spotbugs",
+        "@spotbugs_tools//:org_slf4j_slf4j_simple",
+    ],
+)
+
+# build-tools' checkstyle.xml, which Maven runs. maven-checkstyle-plugin applies
+# suppressionsLocation itself; the CLI only honors a SuppressionFilter in the
+# config, so add one.
+genrule(
+    name = "checkstyle_config",
+    srcs = ["//build-tools:src/main/resources/checkstyle/checkstyle.xml"],
+    outs = ["checkstyle.xml"],
+    cmd = """
+awk '
+  { print }
+  /<module name *= *"Checker">/ {
+    print "    <module name=\\"SuppressionFilter\\">"
+    print "        <property name=\\"file\\" value=\\"build-tools/src/main/resources/checkstyle/common-suppressions.xml\\"/>"
+    print "    </module>"
+  }' $< > $@
+grep -q SuppressionFilter $@
+""",
+)
+
+# The lockfiles must pin the Checkstyle/SpotBugs versions pom.xml gives Maven.
+sh_test(
+    name = "lint_versions_test",
+    size = "small",
+    srcs = ["test_lint_versions.sh"],
+    args = [
+        "$(rootpath //:pom.xml)",
+        "$(rootpath //:checkstyle_tools_install.json)",
+        "$(rootpath //:spotbugs_tools_install.json)",
+    ],
+    data = [
+        "//:checkstyle_tools_install.json",
+        "//:pom.xml",
+        "//:spotbugs_tools_install.json",
+    ],
+)
