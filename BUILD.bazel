@@ -36,6 +36,15 @@ exports_files(
     visibility = ["//assembly-plugin-boilerplate:__pkg__"],
 )
 
+# Read by //tools-bazel/lint:lint_versions_test, with pom.xml (exported above).
+exports_files(
+    [
+        "checkstyle_tools_install.json",
+        "spotbugs_tools_install.json",
+    ],
+    visibility = ["//tools-bazel/lint:__pkg__"],
+)
+
 alias(
     name = "format",
     actual = "//tools/format",
