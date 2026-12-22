@@ -11,6 +11,10 @@ agent:
   machine:
     type: s1-prod-ubuntu24-04-amd64-1
 
+auto_cancel:
+  running:
+    when: "branch != 'master' and branch != 'main' and branch !~ '^\\d+\\.\\d+\\.x$' and branch !~ '^gh-readonly-queue\\/.*$'"
+
 fail_fast:
   cancel:
     when: "true"
@@ -64,8 +68,8 @@ blocks:
   - name: CP Jar Build CI Gating
     dependencies: []
     run:
-      # Run this block only for pull requests
-      when: "pull_request =~ '.*'"
+      # Pull requests only; also skip Markdown docs, which don't change the built jars
+      when: "pull_request =~ '.*' and change_in('/', {exclude: ['/.deployed-versions/', '/.github/', '/service.yml', '/README.md', '/**/*.md'], default_branch: 'master'})"
     task:
       agent:
         machine:
@@ -89,6 +93,7 @@ blocks:
               else \
                   echo "PR is targeted to ${SEMAPHORE_GIT_BRANCH} branch which is not CP nightly or master branch. Skipping cp-jar-build task."; \
               fi;
+
   - name: Bazel Drift Check
     dependencies: []
     run:
