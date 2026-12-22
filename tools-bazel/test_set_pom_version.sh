@@ -20,11 +20,12 @@ OLD="$(sed -n "${OLD_LINE}s|.*<version>\(.*\)</version>.*|\1|p" pom.xml)"
 [ -n "$OLD" ] || fail "no project <version> in pom.xml"
 
 # check POM ARTIFACT_ID LINE...: the output differs from POM only on LINE...,
-# each with >$OLD< replaced by >$NEW<. ROOT overrides the root pom.
+# each with >$OLD< replaced by >$NEW<. ROOT_POM overrides the root pom (not ROOT:
+# bazel coverage exports that).
 check() {
   local pom="$1" aid="$2" out="$TMP/out.xml" want="" n line from=">$OLD<" to=">$NEW<"
   shift 2
-  bash "$SCRIPT" "${ROOT:-pom.xml}" "$pom" "$aid" "$NEW" "$PROP" > "$out" || fail "$pom: exit $?"
+  bash "$SCRIPT" "${ROOT_POM:-pom.xml}" "$pom" "$aid" "$NEW" "$PROP" > "$out" || fail "$pom: exit $?"
   for n in "$@"; do want="$want${n}c${n}"$'\n'; done
   [ "$(diff "$pom" "$out" | grep '^[0-9]')"$'\n' = "$want" ] ||
     { diff "$pom" "$out" || true; fail "$pom: expected changes on lines $*"; }
@@ -39,7 +40,7 @@ check pom.xml common-parent "$OLD_LINE" "$(grep -n "<$PROP>" pom.xml | cut -d: -
 awk -v v="$OLD" '1; /<modelVersion>/ && !d { d = 1
   print "    <parent>\n        <groupId>io.confluent</groupId>\n        <artifactId>external-parent</artifactId>"
   print "        <version>" v "</version>\n    </parent>" }' pom.xml > "$TMP/root.xml"
-ROOT="$TMP/root.xml" check "$TMP/root.xml" common-parent \
+ROOT_POM="$TMP/root.xml" check "$TMP/root.xml" common-parent \
   "$(version_line '<artifactId>common-parent</artifactId>' "$TMP/root.xml")" \
   "$(grep -n "<$PROP>" "$TMP/root.xml" | cut -d: -f1)"
 check parent/pom.xml common "$(version_line '<parent>' parent/pom.xml)"
